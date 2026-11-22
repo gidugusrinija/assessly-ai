@@ -19,3 +19,7 @@ class InterviewState(TypedDict):
     question_number: int
 
     interview_completed: bool
+
+    # Answer evaluations
+    answer_evaluations: list[dict]
+    final_report: dict

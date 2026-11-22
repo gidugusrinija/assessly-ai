@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+
+import { useEffect, useState, type ReactNode } from "react";
 import {
   ArrowUpRight,
   Clock3,
@@ -13,13 +14,93 @@ import {
   Brain,
 } from "lucide-react";
 
+import { getInterviewHistory, type InterviewHistoryItem } from "../services/api";
+
 interface DashboardProps {
   onStartInterview: () => void;
+  onViewHistory: () => void;
+  onViewPerformance: () => void;
 }
 
 export default function Dashboard({
   onStartInterview,
+  onViewHistory,
+  onViewPerformance,
 }: DashboardProps) {
+  const [interviews, setInterviews] = useState<InterviewHistoryItem[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const fetchDashboardData = async () => {
+      try {
+        const history = await getInterviewHistory();
+
+        const completed = history.filter(
+          (interview) => interview.status === "completed"
+        );
+
+        setInterviews(completed);
+      } catch (error) {
+        console.error("Failed to fetch dashboard data:", error);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    void fetchDashboardData();
+  }, []);
+
+  const hour = new Date().getHours();
+
+  const greeting =
+    hour < 12
+      ? "Good morning"
+      : hour < 17
+      ? "Good afternoon"
+      : "Good evening";
+
+  const totalInterviews = interviews.length;
+
+  const scoredInterviews = interviews.filter(
+    (interview) => interview.overall_score !== null &&
+                   interview.overall_score !== undefined
+  );
+
+  const averageScore =
+    scoredInterviews.length > 0
+      ? Math.round(
+          scoredInterviews.reduce(
+            (total, interview) => total + interview.overall_score!,
+            0
+          ) / scoredInterviews.length
+        )
+      : null;
+  
+  const latestScoredInterviews = [...scoredInterviews].sort(
+    (a, b) =>
+      new Date(b.created_at ?? "").getTime() -
+      new Date(a.created_at ?? "").getTime()
+  );
+
+  const improvement =
+    latestScoredInterviews.length >= 2
+      ? latestScoredInterviews[0].overall_score! -
+        latestScoredInterviews[1].overall_score!
+      : null;
+
+  const totalPracticeMinutes = interviews.reduce(
+    (total, interview) => total + parseDuration(interview.duration),
+    0
+  );
+
+  const recentInterviews = [...interviews]
+    .sort(
+      (a, b) =>
+        new Date(b.created_at ?? "").getTime() -
+        new Date(a.created_at ?? "").getTime()
+    )
+    .slice(0, 3);
+
   return (
     <div className="dashboard">
 
@@ -28,7 +109,7 @@ export default function Dashboard({
         <div>
           <p className="eyebrow">YOUR INTERVIEW WORKSPACE</p>
 
-          <h2>Good evening, Srinija</h2>
+          <h2>{greeting}, Srinija</h2>
 
           <p className="welcome-description">
             Ready to sharpen your interview skills?
@@ -107,29 +188,57 @@ export default function Dashboard({
 
         <StatCard
           title="Interviews completed"
-          value="0"
-          subtitle="Start your first session"
+          value={loading ? "..." : String(totalInterviews)}
+          subtitle={
+            totalInterviews === 0
+              ? "Start your first session"
+              : "Completed practice sessions"
+          }
           icon={<Mic size={19} />}
         />
 
         <StatCard
           title="Average score"
-          value="--"
+          value={
+            loading
+              ? "..."
+              : averageScore !== null
+              ? `${averageScore}%`
+              : "--"
+          }
           subtitle="Across all interviews"
           icon={<Target size={19} />}
         />
 
         <StatCard
           title="Practice time"
-          value="0 min"
+          value={
+            loading
+              ? "..."
+              : formatPracticeTime(totalPracticeMinutes)
+          }
           subtitle="Total learning time"
           icon={<Clock3 size={19} />}
         />
 
         <StatCard
           title="Improvement"
-          value="--"
-          subtitle="Track your progress"
+          value={
+            loading
+              ? "..."
+              : improvement !== null
+              ? `${improvement > 0 ? "+" : ""}${improvement}%`
+              : "--"
+          }
+          subtitle={
+            improvement === null
+              ? "Complete more interviews"
+              : improvement > 0
+              ? "Compared to previous interview"
+              : improvement < 0
+              ? "Compared to previous interview"
+              : "Score maintained"
+          }
           icon={<TrendingUp size={19} />}
         />
 
@@ -147,32 +256,75 @@ export default function Dashboard({
               <p>Your latest practice sessions</p>
             </div>
 
-            <button className="text-button">
+            <button
+              className="text-button"
+              onClick={onViewHistory}
+            >
               View all
             </button>
           </div>
 
-          <div className="empty-state">
-
-            <div className="empty-state-icon">
-              <MessageSquare size={23} />
+          {loading ? (
+            <div className="empty-state">
+              <p>Loading interviews...</p>
             </div>
+          ) : recentInterviews.length === 0 ? (
+            <div className="empty-state">
 
-            <h4>No interviews yet</h4>
+              <div className="empty-state-icon">
+                <MessageSquare size={23} />
+              </div>
 
-            <p>
-              Your completed sessions will appear here.
-            </p>
+              <h4>No interviews yet</h4>
 
-            <button
-              className="empty-state-button"
-              onClick={onStartInterview}
-            >
-              Start practicing
-              <ChevronRight size={15} />
-            </button>
+              <p>
+                Your completed sessions will appear here.
+              </p>
 
-          </div>
+              <button
+                className="empty-state-button"
+                onClick={onStartInterview}
+              >
+                Start practicing
+                <ChevronRight size={15} />
+              </button>
+
+            </div>
+          ) : (
+            <div className="recent-interviews-list">
+
+              {recentInterviews.map((interview) => (
+                <div
+                  className="recent-interview-item"
+                  key={interview.id}
+                >
+
+                  <div className="recent-interview-icon">
+                    <Code2 size={18} />
+                  </div>
+
+                  <div className="recent-interview-details">
+                    <h4>{interview.role}</h4>
+
+                    <p>
+                      {formatDate(interview.created_at)}
+                      {" · "}
+                      {interview.interview_type}
+                    </p>
+                  </div>
+
+                  <div className="recent-interview-score">
+                    {interview.overall_score !== null &&
+                    interview.overall_score !== undefined
+                      ? `${interview.overall_score}%`
+                      : "--"}
+                  </div>
+
+                </div>
+              ))}
+
+            </div>
+          )}
 
         </div>
 
@@ -217,6 +369,18 @@ export default function Dashboard({
         </div>
 
       </section>
+
+      {/* Performance shortcut */}
+      {totalInterviews > 0 && (
+        <button
+          className="dashboard-performance-link"
+          onClick={onViewPerformance}
+        >
+          <TrendingUp size={18} />
+          View your performance analytics
+          <ArrowUpRight size={17} />
+        </button>
+      )}
 
     </div>
   );
@@ -285,4 +449,43 @@ function QuickStartCard({
       />
     </button>
   );
+}
+
+function parseDuration(duration: string | number | null | undefined): number {
+  if (!duration) return 0;
+
+  if (typeof duration === "number") {
+    return duration;
+  }
+
+  const match = duration.match(/\d+/);
+
+  return match ? Number(match[0]) : 0;
+}
+
+function formatPracticeTime(minutes: number): string {
+  if (minutes === 0) return "0 min";
+
+  const hours = Math.floor(minutes / 60);
+  const remainingMinutes = minutes % 60;
+
+  if (hours === 0) {
+    return `${minutes} min`;
+  }
+
+  if (remainingMinutes === 0) {
+    return `${hours} hr`;
+  }
+
+  return `${hours} hr ${remainingMinutes} min`;
+}
+
+function formatDate(dateString: string | null): string {
+  if (!dateString) return "Date unavailable";
+
+  return new Date(dateString).toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
 }
